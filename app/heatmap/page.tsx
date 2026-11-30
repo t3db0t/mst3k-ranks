@@ -1,6 +1,7 @@
 import { Header } from "@/components/Header";
 import { ChartHeatmap } from "@/components/ChartHeatmap";
 import { getThreadAnalysis } from "@/lib/thread";
+import { SnapshotDisclaimer } from "@/components/SnapshotDisclaimer";
 
 export const dynamic = "force-dynamic";
 // export const runtime = "nodejs";
@@ -15,7 +16,7 @@ export default async function HeatmapPage() {
         <h1 className="text-2xl font-bold mb-2">Heatmap</h1>
         <p className="text-zinc-600 dark:text-zinc-400 mb-6">
           Rank distribution for top episodes. Rows = episode, columns = rank
-          (#1–#5).
+          (#1–#5). <SnapshotDisclaimer />
         </p>
         <ChartHeatmap data={results} maxTitles={25} />
       </main>
