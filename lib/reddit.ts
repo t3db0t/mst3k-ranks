@@ -32,6 +32,17 @@ interface RedditThing {
 export const THREAD_URL =
   process.env.REDDIT_THREAD_URL ?? "https://blue-tree-dd17.t3db0t.workers.dev";
 
+export const THREAD_SNAPSHOT_FETCHED_AT = snapshot.fetchedAt;
+
+export function formatThreadSnapshotTimestamp(
+  iso: string = THREAD_SNAPSHOT_FETCHED_AT,
+): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())} UTC`;
+}
+
 export interface FetchThreadResult {
   comments: RedditComment[];
   /** Total comment count including deleted/removed (matches Reddit’s UI count) */
