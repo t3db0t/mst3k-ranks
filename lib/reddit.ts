@@ -1,8 +1,14 @@
 /**
- * Reddit JSON API: fetches a thread and flattens the comment tree.
- * Response: [postListing, commentListing]
- * Comments have data.body, data.author, data.replies (Listing or empty string)
+ * Reddit JSON API: flattens the comment tree.
+ *
+ * Live fetches from Reddit (and the Cloudflare Worker previously used as a
+ * proxy) return HTTP 403 from datacenter IPs, including Vercel. Reddit's
+ * block page is "blocked due to a network policy" / "blocked by network
+ * security". The poll thread is archived, so production uses a snapshot of
+ * the comment tree. Set REDDIT_THREAD_URL to try a live fetch first.
  */
+
+import snapshot from "@/data/thread-snapshot.json";
 
 export interface RedditComment {
   id: string;
@@ -23,8 +29,8 @@ interface RedditThing {
   };
 }
 
-const REDDIT_API_URL = "https://www.reddit.com/comments/1rgqoys?limit=500";
-export const THREAD_URL = "https://blue-tree-dd17.t3db0t.workers.dev";
+export const THREAD_URL =
+  process.env.REDDIT_THREAD_URL ?? "https://blue-tree-dd17.t3db0t.workers.dev";
 
 export interface FetchThreadResult {
   comments: RedditComment[];
@@ -35,8 +41,28 @@ export interface FetchThreadResult {
 const REDDIT_USER_AGENT =
   "Mozilla/5.0 (compatible; MST3KPollAnalyzer/1.0; +https://github.com/t3db0t/mst3k-ranks)";
 
-export async function fetchThread(): Promise<FetchThreadResult> {
-  const res = await fetch(THREAD_URL, {
+function parseCommentListing(children: RedditThing[]): FetchThreadResult {
+  const totalCommentCount = countAllComments(children);
+  const comments = flattenComments(children);
+  return { comments, totalCommentCount };
+}
+
+function snapshotResult(): FetchThreadResult {
+  const children = snapshot.children as RedditThing[];
+  const parsed = parseCommentListing(children);
+  const reported = snapshot.reportedCommentCount;
+  return {
+    comments: parsed.comments,
+    // Prefer Reddit's reported total (includes deleted/removed not in the dump)
+    totalCommentCount:
+      typeof reported === "number" && reported > parsed.totalCommentCount
+        ? reported
+        : parsed.totalCommentCount,
+  };
+}
+
+async function fetchLiveThread(url: string): Promise<FetchThreadResult | null> {
+  const res = await fetch(url, {
     headers: {
       "User-Agent": REDDIT_USER_AGENT,
       Accept: "application/json",
@@ -45,20 +71,37 @@ export async function fetchThread(): Promise<FetchThreadResult> {
   });
 
   if (!res.ok) {
-    throw new Error(`Reddit fetch failed: ${res.status}`);
+    const body = await res.text().catch(() => "");
+    console.error(
+      `Reddit fetch failed: ${res.status} from ${url}` +
+        (body ? ` body=${body.slice(0, 200).replace(/\s+/g, " ")}` : ""),
+    );
+    return null;
   }
 
   const json = await res.json();
-  const commentListing = json[1];
-  if (!commentListing?.data?.children) {
-    return { comments: [], totalCommentCount: 0 };
+  const children = json[1]?.data?.children as RedditThing[] | undefined;
+  if (!children) {
+    console.error(`Reddit fetch from ${url} had no comment listing; using snapshot`);
+    return null;
   }
 
-  const children = commentListing.data.children as RedditThing[];
-  const totalCommentCount = countAllComments(children);
-  const comments = flattenComments(children);
+  return parseCommentListing(children);
+}
 
-  return { comments, totalCommentCount };
+export async function fetchThread(): Promise<FetchThreadResult> {
+  // Only hit the network when an override URL is set. The default Worker and
+  // Reddit JSON endpoints 403 from Vercel, which would add latency on every SSR.
+  if (process.env.REDDIT_THREAD_URL) {
+    try {
+      const live = await fetchLiveThread(THREAD_URL);
+      if (live && live.comments.length > 0) return live;
+    } catch (err) {
+      console.error("Reddit live fetch error; using snapshot", err);
+    }
+  }
+
+  return snapshotResult();
 }
 
 /** Count every t1 (comment) node in the tree, including deleted/removed */
