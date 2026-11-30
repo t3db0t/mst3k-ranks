@@ -33,6 +33,7 @@ export const THREAD_URL =
   process.env.REDDIT_THREAD_URL ?? "https://blue-tree-dd17.t3db0t.workers.dev";
 
 export const THREAD_SNAPSHOT_FETCHED_AT = snapshot.fetchedAt;
+export const THREAD_SNAPSHOT_PATH = "/thread-snapshot.json";
 
 export function formatThreadSnapshotTimestamp(
   iso: string = THREAD_SNAPSHOT_FETCHED_AT,
